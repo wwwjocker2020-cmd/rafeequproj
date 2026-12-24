@@ -1,0 +1,247 @@
+<!doctype html>
+
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ColorCraft — Palette Studio</title>
+<style>
+*{box-sizing:border-box}
+body{--paper:#f7f7f4;--ink:#20211f;--line:#dedfd9;--soft:#65675e;--panel:white;margin:0;background:var(--paper);color:var(--ink);font:15px Arial,sans-serif}
+body.dark{--paper:#161715;--ink:#f6f6ee;--line:#393b36;--panel:#222320;--soft:#b6b9ae;color-scheme:dark}
+main,header{width:min(1140px,92%);margin:auto}
+header,.row,nav,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,footer{justify-content:space-between;padding:20px 0;border-bottom:1px solid var(--line)}
+strong{font-size:23px;letter-spacing:-1px;display:flex;align-items:center;gap:10px}
+.logo{width:31px;height:31px;background:conic-gradient(#ff643d 25%,#edb2fa 0 50%,#714ffa 0 75%,#ffcf3f 0);border-radius:50% 50% 5px 50%;transform:rotate(-12deg)}
+button,select{font:600 14px Arial;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:10px;min-height:43px;padding:0 16px;cursor:pointer}
+button:hover,select:hover{border-color:currentColor}
+.primary{background:var(--ink);color:var(--paper);border-color:transparent}
+h1{font-size:clamp(37px,5vw,66px);letter-spacing:-.065em;margin:0 0 8px;line-height:1.05}
+p,footer,small{color:var(--soft);line-height:1.5;margin:0}
+.intro{justify-content:space-between;align-items:end;margin:48px 0 26px;gap:22px}
+#strip{display:grid;grid-template-columns:repeat(5,1fr);overflow:hidden;border-radius:20px;border:1px solid var(--line)}
+article{display:flex;flex-direction:column;justify-content:space-between;align-items:center;height:clamp(240px,34vh,420px);padding:18px}
+article .row{width:100%;justify-content:space-between}
+article button{background:transparent;border:none;color:inherit;display:flex;align-items:center;justify-content:center;padding:8px;gap:6px}
+article button:hover,article button[aria-pressed=true]{background:#ffffff45}
+.hex{font:bold clamp(16px,2vw,24px) monospace;letter-spacing:-1px}
+input[type=color]{width:32px;height:32px;cursor:pointer;background:transparent;padding:3px;border:1px solid currentColor;border-radius:50%}
+input::-webkit-color-swatch-wrapper{padding:0}input::-webkit-color-swatch{border:0;border-radius:50%}
+.toolbar{justify-content:space-between;margin:16px 0 32px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+section{border:1px solid var(--line);background:var(--panel);border-radius:18px;padding:22px;min-width:0}
+h2{font-size:20px;letter-spacing:-.7px;margin:0}
+section>.row{justify-content:space-between}
+.preview{border-radius:11px;height:135px;margin:17px 0;display:grid;place-content:center;text-align:center}
+#sample b{font:italic bold 39px Georgia}
+#sample span{font:bold 10px Arial;letter-spacing:3px;margin-top:6px}
+#choices button{width:30px;min-height:30px;border-radius:50%;padding:0}
+#choices button[aria-pressed=true]{outline:2px solid var(--ink);outline-offset:2px}
+footer{margin-top:30px;font-size:13px}
+output{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:14px 20px;border-radius:12px;box-shadow:0 6px 22px #0002;text-align:center}
+output:empty{display:none}
+@media(max-width:760px){
+.grid,#strip{grid-template-columns:1fr}
+article{height:88px;flex-direction:row;padding:12px}
+article .row{width:auto}
+.hex{font-size:20px}
+.intro{margin:30px 0 18px}
+nav{gap:6px}
+button,select{padding:0 10px}
+section{padding:16px}
+.toolbar p{font-size:13px}
+}
+</style>
+</head>
+<body>
+<header><strong><i class="logo"></i>ColorCraft</strong><button id="theme">☾ Dark mode</button></header>
+<main>
+<div class="row intro">
+<div><h1>Palette studio</h1><p>Start with a photo, or generate a fresh set of colors.</p></div>
+<nav>
+<button id="import">＋ From image</button><input hidden id="photo" type="file" accept="image/png,image/jpeg,image/webp">
+<button id="generate" class="primary">↻ Generate</button>
+</nav></div>
+<div id="strip"></div>
+<div class="row toolbar"><p>Click a HEX code to copy. Lock colors to keep them.</p>
+<nav><button id="undo" disabled>↶ Undo</button><button id="save">↓ Download PNG</button></nav></div>
+<div class="grid">
+<section><div class="row"><h2>Gradient</h2><button id="css">Copy CSS</button></div>
+<div class="preview" id="gradient"></div>
+<div class="row"><label for="angle">Angle</label><input id="angle" type="range" min="0" max="360" value="110"><b id="degrees"></b></div></section>
+<section><div class="row"><h2>Background preview</h2><button id="suggest">Best contrast</button></div>
+<div class="preview" id="sample"><b>Corner Cup</b><span>YOUR COZY TEA CORNER</span></div>
+<div class="row"><div class="row" id="choices"></div><small id="ratio"></small></div></section>
+</div>
+<footer><span>ColorCraft / Palette studio</span><span>Images stay on your device.</span></footer>
+</main>
+<output role="status"></output>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+let colors = ['#302451','#7956EB','#F0B5E6','#FF6242','#FFCF68'];
+let selected = 0, timer;
+const locked = Array(5).fill(false), historyStack = [];
+function notify(message){
+  const out = document.querySelector('output');
+  out.textContent = message;
+  clearTimeout(timer);
+  timer = setTimeout(()=>out.textContent='',2500);
+}
+async function copy(value){
+  try { await navigator.clipboard.writeText(value); notify('Copied to clipboard'); }
+  catch { window.prompt('Copy this value',value); }
+}
+function hex(rgb){
+  return '#' + rgb.map(x=>Math.round(x).toString(16).padStart(2,'0')).join('').toUpperCase();
+}
+function contrast(color){
+  const [r,g,b] = color.slice(1).match(/../g).map(x=>{
+    const v = parseInt(x,16)/255;
+    return v<=0.04045 ? v/12.92 : ((v+0.055)/1.055)**2.4;
+  });
+  const light = .2126*r+.7152*g+.0722*b+.05;
+  return light/.05 >= 1.05/light ? ['#000',light/.05] : ['#fff',1.05/light];
+}
+function remember(){
+  historyStack.push([...colors]);
+  if(historyStack.length>50) historyStack.shift();
+  $('undo').disabled=false;
+}
+$('undo').onclick=()=>{
+  colors=historyStack.pop();
+  $('undo').disabled=!historyStack.length;
+  render();
+};
+function applyPalette(list){
+  if(locked.every(Boolean)) return notify('Unlock a color first');
+  remember();
+  let n=0;
+  colors=colors.map((c,i)=>locked[i]?c:list[n++]);
+  render();
+}
+function gradient(){
+  const value='linear-gradient('+$('angle').value+'deg, '+colors.join(', ')+')';
+  $('gradient').style.background=value;
+  $('degrees').textContent=$('angle').value+'°';
+  return value;
+}
+$('angle').oninput=gradient;
+$('css').onclick=()=>copy('background: '+gradient()+';');
+function preview(){
+  const bg=colors[selected], [ink,score]=contrast(bg);
+  $('sample').style.background=bg;
+  $('sample').style.color=ink;
+  $('ratio').textContent=(ink==='#000'?'Black':'White')+' text · '+score.toFixed(2)+':1';
+  [...$('choices').children].forEach((el,i)=>el.setAttribute('aria-pressed',selected===i));
+}
+$('suggest').onclick=()=>{
+  const scores=colors.map(c=>contrast(c)[1]);
+  selected=scores.indexOf(Math.max(...scores));
+  preview();
+  notify('Highest contrast in this palette');
+};
+function render(){
+  $('strip').replaceChildren();
+  $('choices').replaceChildren();
+  colors.forEach((color,i)=>{
+    const tile=document.createElement('article');
+    tile.style.background=color;
+    tile.style.color=contrast(color)[0];
+    tile.innerHTML='<div class="row"><input type="color"><button></button></div><button class="hex"></button>';
+    const [picker,lock,code]=tile.querySelectorAll('input,button');
+    picker.value=color;
+    picker.setAttribute('aria-label','Edit color '+(i+1));
+    picker.onchange=()=>{
+      remember();
+      colors[i]=picker.value.toUpperCase();
+      render();
+    };
+    function updateLock(){
+      lock.setAttribute('aria-pressed',locked[i]);
+      lock.textContent=locked[i]?'Locked':'Lock';
+      lock.title=(locked[i]?'Unlock ':'Lock ')+color;
+    }
+    updateLock();
+    lock.onclick=()=>{locked[i]=!locked[i];updateLock()};
+    code.textContent=color;
+    code.onclick=()=>copy(color);
+    $('strip').append(tile);
+    const dot=document.createElement('button');
+    dot.style.background=color;
+    dot.setAttribute('aria-label','Preview '+color);
+    dot.onclick=()=>{selected=i;preview()};
+    $('choices').append(dot);
+  });
+  gradient();
+  preview();
+}
+// Sample related hues at different lightness levels.
+function hsl(h,s,l){
+  const a=s*Math.min(l,1-l);
+  return hex([0,8,4].map(n=>{
+    const k=(n+h/30)%12;
+    return 255*(l-a*Math.max(-1,Math.min(k-3,9-k,1)));
+  }));
+}
+$('generate').onclick=()=>{
+  const h=Math.random()*360;
+  const offsets=[[0,22,48,165,180],[0,15,25,45,70],[0,0,120,160,195]][Math.floor(Math.random()*3)];
+  applyPalette(offsets.map((offset,i)=>hsl(h+offset,.52+.42*Math.random(),[.18,.41,.63,.74,.9][i])));
+};
+$('theme').onclick=()=>{
+  $('theme').textContent=document.body.classList.toggle('dark')?'☀ Light mode':'☾ Dark mode';
+};
+$('import').onclick=()=>locked.every(Boolean)?notify('Unlock a color first'):$('photo').click();
+$('photo').onchange=async e=>{
+  const file=e.target.files[0];
+  if(!file)return;
+  e.target.value='';
+  try{
+    const img=await createImageBitmap(file);
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=120;
+    const ctx=canvas.getContext('2d');
+    ctx.drawImage(img,0,0,120,120);
+    img.close();
+    const data=ctx.getImageData(0,0,120,120).data;
+    // Group nearby RGB values, then prioritize distinct, frequent colors.
+    const bins=new Map();
+    for(let i=0;i<data.length;i+=4){
+      if(data[i+3]<128)continue;
+      const key=(data[i]>>4)*256+(data[i+1]>>4)*16+(data[i+2]>>4);
+      const bin=bins.get(key)||[0,0,0,0];
+      for(let j=0;j<3;j++)bin[j]+=data[i+j];
+      bin[3]++;
+      bins.set(key,bin);
+    }
+    if(!bins.size)return notify('Choose an image with visible pixels');
+    const samples=[...bins.values()].sort((a,b)=>b[3]-a[3]).map(b=>b.slice(0,3).map(v=>v/b[3]));
+    const picks=[];
+    for(const d of [70,35,10,1]){
+      for(const rgb of samples){
+        if(picks.length===5)break;
+        if(picks.every(p=>Math.hypot(...p.map((v,j)=>v-rgb[j]))>=d)) picks.push(rgb);
+      }
+    }
+    if(picks.length<5)notify('Few distinct colors found. Some swatches repeat.');
+    applyPalette(Array.from({length:5},(_,i)=>hex(picks[i%picks.length])));
+  }catch{notify('Try another PNG, JPG or WebP image');}
+};
+$('save').onclick=()=>{
+  const canvas=document.createElement('canvas');
+  canvas.width=2000;canvas.height=1200;
+  const ctx=canvas.getContext('2d');
+  colors.forEach((color,i)=>{
+    ctx.fillStyle=color;ctx.fillRect(i*400,0,400,1200);
+    ctx.fillStyle=contrast(color)[0];ctx.font='bold 52px monospace';
+    ctx.textAlign='center';ctx.fillText(color,i*400+200,1100);
+  });
+  const link=document.createElement('a');
+  link.download='ColorCraft.png';link.href=canvas.toDataURL();link.click();
+};
+render();
+</script>
+</body>
+</html>
